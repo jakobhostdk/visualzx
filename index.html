@@ -479,6 +479,10 @@ window.addEventListener('keydown', e => {
   else if (e.key === 'PageUp' || e.key === 'ArrowUp' || e.key === 'k'){ e.preventDefault(); scrollRel(-1); }
 });
 
+// Cache-bust version — fresh on every deck load so iframes don't serve
+// a stale build from the browser cache. If you need stable deep-links
+// for sharing specific iframes, remove this.
+const _v = Date.now().toString(36);
 function buildPane(c){
   const pane = document.createElement('section');
   pane.className = 'pane';
@@ -492,7 +496,7 @@ function buildPane(c){
     </div>
     <div class="frame-wrap">
       <div class="ldg">loading ${c.host}…</div>
-      <iframe src="https://${c.host}" referrerpolicy="no-referrer"></iframe>
+      <iframe src="https://${c.host}/?v=${_v}" referrerpolicy="no-referrer"></iframe>
     </div>`;
   const ifr = pane.querySelector('iframe');
   const ldg = pane.querySelector('.ldg');
