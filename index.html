@@ -136,6 +136,10 @@
   footer .spacer{flex:1}
   footer a{color:var(--ink-dim); text-decoration:none}
   footer a:hover{color:var(--phos)}
+  footer .bus-led{color:var(--phos-dim); font-family:'VT323'; font-size:14px;
+    transition:color .15s, text-shadow .15s}
+  footer .bus-led.on{color:var(--phos); text-shadow:0 0 10px var(--phos)}
+  footer .bus-count{color:var(--amber); font-family:'VT323'; font-size:14px}
 
   .empty{display:flex; flex-direction:column; align-items:center; gap:12px;
     color:var(--ink-dim); text-align:center;
@@ -163,8 +167,13 @@
   <footer>
     <span>SYSTEM</span><b>— ZX Spectrum 48K · phosphor composition —</b>
     <span class="spacer"></span>
+    <span>BUS</span><b id="busLed" class="bus-led">◉</b>
+    <span>·</span>
+    <span>EVENTS</span><b id="busCount" class="bus-count">0</b>
+    <span>·</span>
+    <span>LAST</span><b id="busLast" style="color:var(--amber); font-family:'VT323'; font-size:14px">—</b>
+    <span class="spacer"></span>
     <span>Compare CPUs: <a href="https://visualcpu.traeck.it">visualcpu.traeck.it</a></span>
-    <span>· <b>visualzx.traeck.it</b></span>
   </footer>
 </div>
 
@@ -343,6 +352,34 @@ function loadState(){
 loadState();
 render();
 window.addEventListener('resize', () => main.querySelectorAll('.pane').forEach(fit));
+
+/* ─── BUS relay: shuttle postMessage events between the child iframes.
+   Every child posts { t:'event.type', data:..., from:id } to its parent.
+   We broadcast to all other iframes. Minimal, trusted-sender relay. */
+let busCount = 0;
+let busLedTimer = null;
+window.addEventListener('message', e => {
+  const m = e.data;
+  if (!m || typeof m !== 'object' || !m.t) return;
+  // relay
+  document.querySelectorAll('.pane iframe').forEach(ifr => {
+    if (ifr.contentWindow && ifr.contentWindow !== e.source){
+      try { ifr.contentWindow.postMessage(m, '*'); } catch(_){}
+    }
+  });
+  // UI
+  busCount++;
+  const led = document.getElementById('busLed');
+  const cnt = document.getElementById('busCount');
+  const last = document.getElementById('busLast');
+  if (led){
+    led.classList.add('on');
+    clearTimeout(busLedTimer);
+    busLedTimer = setTimeout(() => led.classList.remove('on'), 150);
+  }
+  if (cnt) cnt.textContent = busCount;
+  if (last) last.textContent = `${m.from || '?'}→${m.t}`;
+});
 </script>
 </body>
 </html>
