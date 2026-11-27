@@ -260,6 +260,8 @@
   <footer>
     <span>SYSTEM</span><b>— ZX Spectrum 48K · phosphor composition —</b>
     <span class="spacer"></span>
+    <span>WS</span><b id="wsLed" style="color:var(--amber); font-family:'VT323'; font-size:14px">…</b>
+    <span>·</span>
     <span>BUS</span><b id="busLed" class="bus-led">◉</b>
     <span>·</span>
     <span>EVENTS</span><b id="busCount" class="bus-count">0</b>
@@ -599,11 +601,20 @@ function _busLedTick(m){
 }
 (function observe(){
   const WS_URL = 'wss://visualbus.traeck.it/';
+  const wsLed = document.getElementById('wsLed');
+  const setStatus = (text, colorVar) => {
+    if (!wsLed) return;
+    wsLed.textContent = text;
+    wsLed.style.color = 'var(' + colorVar + ')';
+    wsLed.style.textShadow = '0 0 6px var(' + colorVar + ')';
+  };
+  setStatus('CONNECTING', '--amber-dim');
   let ws = null, backoff = 500;
   function connect(){
     try { ws = new WebSocket(WS_URL); } catch (_){ schedule(); return; }
     ws.addEventListener('open', () => {
       backoff = 500;
+      setStatus('CONNECTED', '--phos');
       try { ws.send(JSON.stringify({ t:'hello', from:'deck', data:{ role:'observer' } })); } catch(_){}
     });
     ws.addEventListener('message', e => {
@@ -612,8 +623,8 @@ function _busLedTick(m){
       if (!m || typeof m !== 'object' || !m.t) return;
       _busLedTick(m);
     });
-    ws.addEventListener('close', schedule);
-    ws.addEventListener('error', () => { try { ws.close(); } catch(_){} });
+    ws.addEventListener('close', () => { setStatus('DISCONNECTED', '--red'); schedule(); });
+    ws.addEventListener('error', () => { setStatus('ERROR · retry', '--red'); try { ws.close(); } catch(_){} });
   }
   function schedule(){
     ws = null;
