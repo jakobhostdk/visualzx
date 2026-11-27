@@ -492,7 +492,7 @@ function buildPane(c){
     </div>
     <div class="frame-wrap">
       <div class="ldg">loading ${c.host}…</div>
-      <iframe src="https://${c.host}" loading="lazy" referrerpolicy="no-referrer"></iframe>
+      <iframe src="https://${c.host}" referrerpolicy="no-referrer"></iframe>
     </div>`;
   const ifr = pane.querySelector('iframe');
   const ldg = pane.querySelector('.ldg');
