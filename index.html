@@ -100,6 +100,39 @@
     grid-template-rows:1fr !important;
   }
 
+  /* Tabs mode: only the active pane shows, others are display:none-ish so
+     their iframes stay mounted and keep listening on the bus. */
+  main.panes.layout-tabs{
+    grid-template-columns:1fr !important;
+    grid-template-rows:34px 1fr !important;
+    gap:6px;
+  }
+  main.panes.layout-tabs .pane{grid-column:1; grid-row:2}
+  main.panes.layout-tabs .pane:not(.tab-active){
+    visibility:hidden; opacity:0; pointer-events:none;
+    /* keep layout: use position absolute to overlay; iframes stay loaded */
+    position:absolute; left:-99999px; width:1px; height:1px;
+  }
+  .tabstrip{
+    display:none; grid-column:1; grid-row:1;
+    align-items:stretch; gap:2px; overflow-x:auto; padding:0;
+    background:var(--panel-2); border:1px solid var(--rule);
+  }
+  main.panes.layout-tabs .tabstrip{display:flex}
+  .tabstrip button{
+    font:inherit; font-size:10px; letter-spacing:.2em; text-transform:uppercase;
+    background:transparent; border:0; border-right:1px solid var(--rule);
+    color:var(--ink-dim); padding:0 14px; cursor:pointer; transition:.15s;
+    display:flex; align-items:center; gap:8px;
+  }
+  .tabstrip button:last-child{border-right:0}
+  .tabstrip button::before{content:""; width:7px; height:7px; border-radius:50%;
+    background:#1a2d22; box-shadow:inset 0 0 2px #000}
+  .tabstrip button:hover{color:var(--phos)}
+  .tabstrip button.on{color:var(--amber); background:#15271b}
+  .tabstrip button.on::before{background:var(--amber); box-shadow:0 0 6px var(--amber)}
+  .tabstrip .sub{color:var(--phos-dim); font-size:9px}
+
   .pane{position:relative; min-width:0; min-height:0;
     border:1px solid var(--rule); background:var(--panel);
     display:flex; flex-direction:column;
@@ -156,13 +189,16 @@
     <div class="tag">Assembling the Spectrum · Sinclair · 1982</div>
     <div class="selector" id="selector"></div>
     <div class="layout-sw" id="layoutSw">
-      <button data-layout="grid" class="on">Grid</button>
+      <button data-layout="tabs" class="on">Tabs</button>
+      <button data-layout="grid">Grid</button>
       <button data-layout="row">Row</button>
       <button data-layout="col">Column</button>
     </div>
   </header>
 
-  <main class="panes layout-grid" id="panes" data-count="2"></main>
+  <main class="panes layout-tabs" id="panes" data-count="2">
+    <div class="tabstrip" id="tabstrip"></div>
+  </main>
 
   <footer>
     <span>SYSTEM</span><b>— ZX Spectrum 48K · phosphor composition —</b>
@@ -195,8 +231,11 @@ const COMPONENTS = [
 const BASE_W = 1280, BASE_H = 800;
 
 const state = {
-  selected: new Set(['z80','ula']),
-  layout: 'grid',
+  // Default: all components selected, Tabs layout — one visible at a time
+  // but every pane is mounted so the bus works across all of them.
+  selected: new Set(COMPONENTS.filter(c => c.ready).map(c => c.id)),
+  layout: 'tabs',
+  active: 'z80',
 };
 
 /* ─── selector pills ─── */
@@ -218,6 +257,7 @@ document.querySelectorAll('#layoutSw button').forEach(b => {
   b.addEventListener('click', () => {
     state.layout = b.dataset.layout;
     document.querySelectorAll('#layoutSw button').forEach(x => x.classList.toggle('on', x === b));
+    saveState();
     render();
   });
 });
@@ -236,7 +276,7 @@ function render(){
   const count = active.length;
   main.dataset.count = String(count);
   main.style.setProperty('--count', count);
-  main.classList.remove('layout-grid','layout-row','layout-col');
+  main.classList.remove('layout-grid','layout-row','layout-col','layout-tabs');
   main.classList.add('layout-'+state.layout);
 
   const existing = {};
@@ -249,14 +289,19 @@ function render(){
     }
   }
 
+  // Ensure active tab points to something selected
+  if (!state.selected.has(state.active)){
+    state.active = active.length ? active[0].id : '';
+  }
+
   if (count === 0){
+    document.getElementById('tabstrip').innerHTML = '';
     if (!main.querySelector('.empty')){
-      main.innerHTML = '';
+      [...main.children].forEach(c => { if (c.id !== 'tabstrip') c.remove(); });
       const d = document.createElement('div');
       d.className = 'empty';
       d.innerHTML = `<div class="big">◉ NO SIGNAL</div>
-        <div class="hint">pick components above — Z80 + ULA is the minimum Spectrum.
-        memory, keyboard and tape pages land here as separate siblings when they're built.</div>`;
+        <div class="hint">pick components above — tabs let you focus one pane while the bus keeps running across every selected component.</div>`;
       main.appendChild(d);
     }
     return;
@@ -264,12 +309,25 @@ function render(){
   const emptyEl = main.querySelector('.empty');
   if (emptyEl) emptyEl.remove();
 
+  const tabstrip = document.getElementById('tabstrip');
+  // (Re)build tab strip
+  tabstrip.innerHTML = '';
+  for (const c of active){
+    const b = document.createElement('button');
+    b.dataset.id = c.id;
+    b.innerHTML = `<span>${c.short}</span><span class="sub">${c.sub}</span>`;
+    if (c.id === state.active) b.classList.add('on');
+    b.addEventListener('click', () => { state.active = c.id; saveState(); render(); });
+    tabstrip.appendChild(b);
+  }
+
   for (const c of active){
     let pane = existing[c.id];
     if (!pane){
       pane = buildPane(c);
       ro.observe(pane.querySelector('.frame-wrap'));
     }
+    pane.classList.toggle('tab-active', c.id === state.active);
     main.appendChild(pane);
   }
   requestAnimationFrame(() => main.querySelectorAll('.pane').forEach(fit));
@@ -347,7 +405,8 @@ function saveState(){
   const ids = COMPONENTS.map(c => c.id).filter(id => state.selected.has(id));
   const q = new URLSearchParams();
   if (ids.length) q.set('c', ids.join(','));
-  if (state.layout !== 'grid') q.set('layout', state.layout);
+  if (state.layout !== 'tabs') q.set('layout', state.layout);
+  if (state.active && state.layout === 'tabs') q.set('tab', state.active);
   const h = q.toString();
   if (h) history.replaceState(null, '', '#'+h);
   else history.replaceState(null, '', location.pathname);
@@ -366,12 +425,14 @@ function loadState(){
     });
   }
   const layout = q.get('layout');
-  if (layout && ['grid','row','col'].includes(layout)){
+  if (layout && ['grid','row','col','tabs'].includes(layout)){
     state.layout = layout;
     document.querySelectorAll('#layoutSw button').forEach(x => {
       x.classList.toggle('on', x.dataset.layout === layout);
     });
   }
+  const tab = q.get('tab');
+  if (tab) state.active = tab;
 }
 
 loadState();
