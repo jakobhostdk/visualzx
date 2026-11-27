@@ -378,39 +378,31 @@ loadState();
 render();
 window.addEventListener('resize', () => main.querySelectorAll('.pane').forEach(fit));
 
-/* ─── BUS relay: shuttle postMessage events between the child iframes.
-   Every child posts { t:'event.type', data:..., from:id } to its parent.
-   We broadcast to all other iframes. Minimal, trusted-sender relay. */
+/* ─── BUS observer ───
+   Every component page now embeds a hidden /bus.html iframe that uses
+   a BroadcastChannel ('visualzx-bus') to shuttle events across every
+   tab that embeds it. Same origin as this deck — so we can subscribe
+   directly without any postMessage relay. */
 let busCount = 0;
 let busLedTimer = null;
-window.addEventListener('message', e => {
-  const m = e.data;
-  if (!m || typeof m !== 'object' || !m.t) return;
-  // relay to every iframe pane
-  document.querySelectorAll('.pane iframe').forEach(ifr => {
-    if (ifr.contentWindow && ifr.contentWindow !== e.source){
-      try { ifr.contentWindow.postMessage(m, '*'); } catch(_){}
+try {
+  const _busCh = new BroadcastChannel('visualzx-bus');
+  _busCh.addEventListener('message', e => {
+    const m = e.data;
+    if (!m || typeof m !== 'object' || !m.t) return;
+    busCount++;
+    const led = document.getElementById('busLed');
+    const cnt = document.getElementById('busCount');
+    const last = document.getElementById('busLast');
+    if (led){
+      led.classList.add('on');
+      clearTimeout(busLedTimer);
+      busLedTimer = setTimeout(() => led.classList.remove('on'), 150);
     }
+    if (cnt) cnt.textContent = busCount;
+    if (last) last.textContent = `${m.from || '?'}→${m.t}`;
   });
-  // relay to every popped-out tab we still have a reference to
-  for (const [id, w] of poppedWindows){
-    if (!w || w.closed){ poppedWindows.delete(id); continue; }
-    if (w === e.source) continue;
-    try { w.postMessage(m, '*'); } catch(_){}
-  }
-  // UI
-  busCount++;
-  const led = document.getElementById('busLed');
-  const cnt = document.getElementById('busCount');
-  const last = document.getElementById('busLast');
-  if (led){
-    led.classList.add('on');
-    clearTimeout(busLedTimer);
-    busLedTimer = setTimeout(() => led.classList.remove('on'), 150);
-  }
-  if (cnt) cnt.textContent = busCount;
-  if (last) last.textContent = `${m.from || '?'}→${m.t}`;
-});
+} catch (e) { /* BroadcastChannel unsupported — LED stays dark */ }
 </script>
 </body>
 </html>

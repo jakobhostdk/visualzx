@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>visualzx bus relay</title>
+<style>html,body{margin:0;background:transparent}</style>
+<!--
+  Hidden relay iframe embedded by every component page on *.traeck.it.
+  Since every embed shares this one origin (visualzx.traeck.it), the
+  BroadcastChannel reaches every iframe-of-this-page in every tab —
+  closing the loop that window.parent / window.opener couldn't.
+-->
+<script>
+const CH_NAME = 'visualzx-bus';
+const ch = new BroadcastChannel(CH_NAME);
+
+// parent → channel
+window.addEventListener('message', e => {
+  const m = e.data;
+  if (!m || typeof m !== 'object' || !m.t) return;
+  // Avoid rebroadcasting the self-forward we sent from the channel below.
+  if (m.__relay) return;
+  try { ch.postMessage({ ...m, __relay: 1 }); } catch (_) {}
+});
+
+// channel → parent
+ch.addEventListener('message', e => {
+  const m = e.data;
+  if (!m || typeof m !== 'object' || !m.t) return;
+  // Hand up to the embedder; strip the relay marker so listeners see a clean msg.
+  const out = { ...m }; delete out.__relay;
+  try { parent.postMessage(out, '*'); } catch (_) {}
+});
+</script>
