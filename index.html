@@ -346,7 +346,7 @@ function buildPane(c){
       <span class="tag">${c.short}</span>
       <span class="name">${c.name}</span>
       <span class="sub">${c.sub}</span>
-      <a class="open" href="https://${c.host}" rel="opener">↗ POP OUT</a>
+      <a class="open" href="https://${c.host}" target="_blank" rel="noopener">↗ POP OUT</a>
     </div>
     <div class="frame-wrap">
       <div class="ldg">loading ${c.host}…</div>
@@ -358,29 +358,8 @@ function buildPane(c){
   // Intercept the POP OUT link so we keep a reference to the opened window
   // and forward bus traffic to it. Without this the popped tab has no
   // window.parent and therefore no bus.
-  const link = pane.querySelector('.open');
-  link.addEventListener('click', e => {
-    e.preventDefault();
-    // IMPORTANT: no features string. target='_blank' or any features
-    // containing the token 'noopener' sever window.opener in modern
-    // browsers, which would kill the bus. Plain window.open(url, name)
-    // keeps the opener relationship across subdomains.
-    const w = window.open(link.href, c.id);
-    if (w){
-      poppedWindows.set(c.id, w);
-      // Nudge focus; some browsers raise the new tab only on click handler end.
-      try { w.focus(); } catch(_){}
-    } else {
-      // Popup blocked — fall back to navigating this tab, user can come back.
-      location.href = link.href;
-    }
-  });
   return pane;
 }
-
-/* Child windows opened via POP OUT. Parent relays bus events to every
-   still-open one; dead handles are reaped on next broadcast. */
-const poppedWindows = new Map();
 
 /* Fit strategy:
    - If the pane has enough room (≥ 820×540), render the iframe at the
@@ -459,16 +438,12 @@ loadState();
 render();
 window.addEventListener('resize', () => main.querySelectorAll('.pane').forEach(fit));
 
-/* ─── BUS hub ───
-   This deck is the central hub. Every child posts events to:
-   - window.parent (us) if it's an iframe pane
-   - window.opener (us) if it's a popped-out tab
-   We relay to every other iframe pane AND every popped tab we still
-   have a reference to. No BroadcastChannel — modern browsers partition
-   that by top-level site, which kills cross-subdomain messaging. */
+/* ─── BUS observer ───
+   The bus is a WebSocket fan-out server at wss://visualbus.traeck.it.
+   Every component connects to it directly — no window.parent or opener
+   relay. This deck just taps in to update the footer LED/counter. */
 let busCount = 0;
 let busLedTimer = null;
-
 function _busLedTick(m){
   busCount++;
   const led = document.getElementById('busLed');
@@ -482,24 +457,31 @@ function _busLedTick(m){
   if (cnt) cnt.textContent = busCount;
   if (last) last.textContent = `${m.from || '?'}→${m.t}`;
 }
-
-window.addEventListener('message', e => {
-  const m = e.data;
-  if (!m || typeof m !== 'object' || !m.t) return;
-  // Relay to every iframe pane except the sender
-  document.querySelectorAll('.pane iframe').forEach(ifr => {
-    if (!ifr.contentWindow) return;
-    if (ifr.contentWindow === e.source) return;
-    try { ifr.contentWindow.postMessage(m, '*'); } catch (_){}
-  });
-  // Relay to every popped tab except the sender; reap closed ones
-  for (const [id, w] of poppedWindows){
-    if (!w || w.closed){ poppedWindows.delete(id); continue; }
-    if (w === e.source) continue;
-    try { w.postMessage(m, '*'); } catch (_){}
+(function observe(){
+  const WS_URL = 'wss://visualbus.traeck.it/';
+  let ws = null, backoff = 500;
+  function connect(){
+    try { ws = new WebSocket(WS_URL); } catch (_){ schedule(); return; }
+    ws.addEventListener('open', () => {
+      backoff = 500;
+      try { ws.send(JSON.stringify({ t:'hello', from:'deck', data:{ role:'observer' } })); } catch(_){}
+    });
+    ws.addEventListener('message', e => {
+      let m = null;
+      try { m = JSON.parse(typeof e.data === 'string' ? e.data : ''); } catch(_){ return; }
+      if (!m || typeof m !== 'object' || !m.t) return;
+      _busLedTick(m);
+    });
+    ws.addEventListener('close', schedule);
+    ws.addEventListener('error', () => { try { ws.close(); } catch(_){} });
   }
-  _busLedTick(m);
-});
+  function schedule(){
+    ws = null;
+    setTimeout(connect, backoff);
+    backoff = Math.min(backoff * 2, 15000);
+  }
+  connect();
+})();
 </script>
 </body>
 </html>
