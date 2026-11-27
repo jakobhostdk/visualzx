@@ -176,11 +176,11 @@
    ============================================================ */
 
 const COMPONENTS = [
-  { id:'z80',  name:'Zilog · Z80A',          short:'Z80',  sub:'CPU',       host:'visualz80.traeck.it',  ready:true  },
-  { id:'ula',  name:'Ferranti · 6C001E',     short:'ULA',  sub:'Video · I/O', host:'visualula.traeck.it', ready:true  },
-  { id:'mem',  name:'Memory Map · 16K+48K',  short:'MEM',  sub:'RAM · ROM', host:'',                    ready:false },
-  { id:'kbd',  name:'Keyboard · Membrane',   short:'KBD',  sub:'8×5 Matrix',host:'',                    ready:false },
-  { id:'tape', name:'Cassette · EAR/MIC',    short:'TAPE', sub:'Pilot · Data', host:'',                 ready:false },
+  { id:'z80',  name:'Zilog · Z80A',          short:'Z80',  sub:'CPU',          host:'visualz80.traeck.it',     ready:true },
+  { id:'ula',  name:'Ferranti · 6C001E',     short:'ULA',  sub:'Video · I/O',  host:'visualula.traeck.it',     ready:true },
+  { id:'mem',  name:'Memory Map · 16K+48K',  short:'MEM',  sub:'RAM · ROM',    host:'visualzxmem.traeck.it',   ready:true },
+  { id:'kbd',  name:'Keyboard · Membrane',   short:'KBD',  sub:'8×5 Matrix',   host:'visualzxkbd.traeck.it',   ready:true },
+  { id:'tape', name:'Cassette · EAR/MIC',    short:'TAPE', sub:'Pilot · Data', host:'visualzxtape.traeck.it',  ready:true },
 ];
 const BASE_W = 1280, BASE_H = 800;
 
