@@ -137,6 +137,46 @@
   .tabstrip button.on::before{background:var(--amber); box-shadow:0 0 6px var(--amber)}
   .tabstrip .sub{color:var(--phos-dim); font-size:9px}
 
+  /* Stack mode: every pane full-viewport-height, vertical scroll with snap. */
+  main.panes.layout-stack{
+    grid-template-columns:1fr !important;
+    grid-template-rows:none !important;
+    gap:0 !important;
+    padding:0;
+    overflow-y:auto; overflow-x:hidden;
+    scroll-snap-type:y mandatory;
+    scroll-behavior:smooth;
+    scrollbar-width:thin;
+    scrollbar-color:#2c5c3d #06100a;
+  }
+  main.panes.layout-stack .pane{
+    height:100%; min-height:100%;
+    scroll-snap-align:start; scroll-snap-stop:always;
+    border:0; border-bottom:1px solid var(--rule);
+  }
+  main.panes.layout-stack .pane:last-child{border-bottom:0}
+  main.panes.layout-stack .tabstrip{display:none}
+
+  /* Side rail: dot-per-pane navigation shown only in stack mode. */
+  .rail{display:none}
+  main.panes.layout-stack ~ .rail{display:flex}
+  .rail{position:fixed; right:12px; top:50%; transform:translateY(-50%);
+    z-index:40; flex-direction:column; gap:8px;
+    background:rgba(13,26,19,.9); backdrop-filter:blur(4px);
+    border:1px solid var(--rule); padding:10px 8px; border-radius:22px;
+    box-shadow:0 8px 24px rgba(0,0,0,.5)}
+  .rail button{
+    width:36px; height:32px; border-radius:16px;
+    background:transparent; border:1px solid var(--rule);
+    color:var(--ink-dim); font:inherit; font-size:10px; letter-spacing:.15em;
+    cursor:pointer; transition:.15s; display:flex; align-items:center; justify-content:center;
+    position:relative; text-transform:uppercase}
+  .rail button:hover{color:var(--phos); border-color:var(--phos-dim)}
+  .rail button.on{color:#001609; background:var(--amber); border-color:var(--amber);
+    box-shadow:0 0 10px rgba(255,176,0,.5)}
+  .rail .arrow{width:36px; height:22px; color:var(--phos-dim); font-size:14px; border-color:transparent}
+  .rail .arrow:hover{color:var(--phos); background:rgba(77,242,138,.08)}
+
   .pane{position:relative; min-width:0; min-height:0;
     border:1px solid var(--rule); background:var(--panel);
     display:flex; flex-direction:column;
@@ -193,16 +233,18 @@
     <div class="tag">Assembling the Spectrum · Sinclair · 1982</div>
     <div class="selector" id="selector"></div>
     <div class="layout-sw" id="layoutSw">
-      <button data-layout="tabs" class="on">Tabs</button>
+      <button data-layout="stack" class="on">Stack</button>
+      <button data-layout="tabs">Tabs</button>
       <button data-layout="grid">Grid</button>
       <button data-layout="row">Row</button>
       <button data-layout="col">Column</button>
     </div>
   </header>
 
-  <main class="panes layout-tabs" id="panes" data-count="2">
+  <main class="panes layout-stack" id="panes" data-count="2">
     <div class="tabstrip" id="tabstrip"></div>
   </main>
+  <nav class="rail" id="rail" aria-label="Stack navigation"></nav>
 
   <footer>
     <span>SYSTEM</span><b>— ZX Spectrum 48K · phosphor composition —</b>
@@ -235,10 +277,10 @@ const COMPONENTS = [
 const BASE_W = 1280, BASE_H = 800;
 
 const state = {
-  // Default: all components selected, Tabs layout — one visible at a time
-  // but every pane is mounted so the bus works across all of them.
+  // Default: all components selected, Stack layout — every pane full
+  // viewport height, scroll-snap between them, side rail to jump to one.
   selected: new Set(COMPONENTS.filter(c => c.ready).map(c => c.id)),
-  layout: 'tabs',
+  layout: 'stack',
   active: 'z80',
 };
 
@@ -280,7 +322,7 @@ function render(){
   const count = active.length;
   main.dataset.count = String(count);
   main.style.setProperty('--count', count);
-  main.classList.remove('layout-grid','layout-row','layout-col','layout-tabs');
+  main.classList.remove('layout-grid','layout-row','layout-col','layout-tabs','layout-stack');
   main.classList.add('layout-'+state.layout);
 
   const existing = {};
@@ -334,8 +376,84 @@ function render(){
     pane.classList.toggle('tab-active', c.id === state.active);
     main.appendChild(pane);
   }
-  requestAnimationFrame(() => main.querySelectorAll('.pane').forEach(fit));
+
+  // Build the stack-mode side rail (one chip per active component)
+  buildRail(active);
+
+  requestAnimationFrame(() => {
+    main.querySelectorAll('.pane').forEach(fit);
+    if (state.layout === 'stack'){
+      // jump to the currently-active pane on a fresh render
+      const target = main.querySelector('.pane[data-id="'+state.active+'"]');
+      if (target) target.scrollIntoView({behavior:'instant', block:'start'});
+    }
+  });
 }
+
+/* ─── Stack-mode side rail ─── */
+const rail = document.getElementById('rail');
+let stackIO = null;
+function buildRail(active){
+  rail.innerHTML = '';
+  if (!active.length){ return; }
+  const prev = document.createElement('button');
+  prev.className = 'arrow'; prev.textContent = '▲'; prev.title = 'previous';
+  prev.addEventListener('click', () => scrollRel(-1));
+  rail.appendChild(prev);
+  for (const c of active){
+    const b = document.createElement('button');
+    b.dataset.id = c.id;
+    b.textContent = c.short;
+    b.title = c.name;
+    if (c.id === state.active) b.classList.add('on');
+    b.addEventListener('click', () => scrollTo(c.id));
+    rail.appendChild(b);
+  }
+  const next = document.createElement('button');
+  next.className = 'arrow'; next.textContent = '▼'; next.title = 'next';
+  next.addEventListener('click', () => scrollRel(1));
+  rail.appendChild(next);
+
+  // IntersectionObserver keeps the rail in sync with scroll position.
+  if (stackIO){ stackIO.disconnect(); }
+  stackIO = new IntersectionObserver(entries => {
+    for (const e of entries){
+      if (e.isIntersecting && e.intersectionRatio > 0.55){
+        const id = e.target.dataset.id;
+        if (id && id !== state.active){
+          state.active = id;
+          saveState();
+          rail.querySelectorAll('button[data-id]').forEach(btn => {
+            btn.classList.toggle('on', btn.dataset.id === id);
+          });
+          // Also sync the tabstrip (used in tabs mode) and update header meta
+          document.querySelectorAll('#tabstrip button').forEach(btn => {
+            btn.classList.toggle('on', btn.dataset.id === id);
+          });
+        }
+      }
+    }
+  }, { root: main, threshold: [0.55, 0.9] });
+  main.querySelectorAll('.pane').forEach(p => stackIO.observe(p));
+}
+function scrollTo(id){
+  const target = main.querySelector('.pane[data-id="'+id+'"]');
+  if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function scrollRel(delta){
+  const ids = [...main.querySelectorAll('.pane')].map(p => p.dataset.id);
+  const i = ids.indexOf(state.active);
+  const j = Math.max(0, Math.min(ids.length - 1, (i < 0 ? 0 : i) + delta));
+  scrollTo(ids[j]);
+}
+// Keyboard: PageUp / PageDown / arrow keys to move through the stack
+window.addEventListener('keydown', e => {
+  if (state.layout !== 'stack') return;
+  // Ignore when typing in an input / contenteditable inside an iframe (we can't see it, but at least our own form elements)
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
+  if (e.key === 'PageDown' || e.key === 'ArrowDown' || e.key === 'j'){ e.preventDefault(); scrollRel(1); }
+  else if (e.key === 'PageUp' || e.key === 'ArrowUp' || e.key === 'k'){ e.preventDefault(); scrollRel(-1); }
+});
 
 function buildPane(c){
   const pane = document.createElement('section');
@@ -404,8 +522,8 @@ function saveState(){
   const ids = COMPONENTS.map(c => c.id).filter(id => state.selected.has(id));
   const q = new URLSearchParams();
   if (ids.length) q.set('c', ids.join(','));
-  if (state.layout !== 'tabs') q.set('layout', state.layout);
-  if (state.active && state.layout === 'tabs') q.set('tab', state.active);
+  if (state.layout !== 'stack') q.set('layout', state.layout);
+  if (state.active && (state.layout === 'tabs' || state.layout === 'stack')) q.set('tab', state.active);
   const h = q.toString();
   if (h) history.replaceState(null, '', '#'+h);
   else history.replaceState(null, '', location.pathname);
@@ -424,7 +542,7 @@ function loadState(){
     });
   }
   const layout = q.get('layout');
-  if (layout && ['grid','row','col','tabs'].includes(layout)){
+  if (layout && ['grid','row','col','tabs','stack'].includes(layout)){
     state.layout = layout;
     document.querySelectorAll('#layoutSw button').forEach(x => {
       x.classList.toggle('on', x.dataset.layout === layout);
