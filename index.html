@@ -284,7 +284,7 @@ function buildPane(c){
       <span class="tag">${c.short}</span>
       <span class="name">${c.name}</span>
       <span class="sub">${c.sub}</span>
-      <a class="open" href="https://${c.host}" target="_blank" rel="noopener">↗ OPEN</a>
+      <a class="open" href="https://${c.host}" rel="opener">↗ POP OUT</a>
     </div>
     <div class="frame-wrap">
       <div class="ldg">loading ${c.host}…</div>
@@ -293,8 +293,21 @@ function buildPane(c){
   const ifr = pane.querySelector('iframe');
   const ldg = pane.querySelector('.ldg');
   ifr.addEventListener('load', () => ldg.remove());
+  // Intercept the POP OUT link so we keep a reference to the opened window
+  // and forward bus traffic to it. Without this the popped tab has no
+  // window.parent and therefore no bus.
+  const link = pane.querySelector('.open');
+  link.addEventListener('click', e => {
+    e.preventDefault();
+    const w = window.open(link.href, c.id, 'noopener=no');
+    if (w) poppedWindows.set(c.id, w);
+  });
   return pane;
 }
+
+/* Child windows opened via POP OUT. Parent relays bus events to every
+   still-open one; dead handles are reaped on next broadcast. */
+const poppedWindows = new Map();
 
 function fit(pane){
   const wrap = pane.querySelector('.frame-wrap');
@@ -362,12 +375,18 @@ let busLedTimer = null;
 window.addEventListener('message', e => {
   const m = e.data;
   if (!m || typeof m !== 'object' || !m.t) return;
-  // relay
+  // relay to every iframe pane
   document.querySelectorAll('.pane iframe').forEach(ifr => {
     if (ifr.contentWindow && ifr.contentWindow !== e.source){
       try { ifr.contentWindow.postMessage(m, '*'); } catch(_){}
     }
   });
+  // relay to every popped-out tab we still have a reference to
+  for (const [id, w] of poppedWindows){
+    if (!w || w.closed){ poppedWindows.delete(id); continue; }
+    if (w === e.source) continue;
+    try { w.postMessage(m, '*'); } catch(_){}
+  }
   // UI
   busCount++;
   const led = document.getElementById('busLed');
