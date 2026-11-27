@@ -299,8 +299,19 @@ function buildPane(c){
   const link = pane.querySelector('.open');
   link.addEventListener('click', e => {
     e.preventDefault();
-    const w = window.open(link.href, c.id, 'noopener=no');
-    if (w) poppedWindows.set(c.id, w);
+    // IMPORTANT: no features string. target='_blank' or any features
+    // containing the token 'noopener' sever window.opener in modern
+    // browsers, which would kill the bus. Plain window.open(url, name)
+    // keeps the opener relationship across subdomains.
+    const w = window.open(link.href, c.id);
+    if (w){
+      poppedWindows.set(c.id, w);
+      // Nudge focus; some browsers raise the new tab only on click handler end.
+      try { w.focus(); } catch(_){}
+    } else {
+      // Popup blocked — fall back to navigating this tab, user can come back.
+      location.href = link.href;
+    }
   });
   return pane;
 }
