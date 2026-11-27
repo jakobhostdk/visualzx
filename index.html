@@ -378,31 +378,62 @@ loadState();
 render();
 window.addEventListener('resize', () => main.querySelectorAll('.pane').forEach(fit));
 
-/* ─── BUS observer ───
-   Every component page now embeds a hidden /bus.html iframe that uses
-   a BroadcastChannel ('visualzx-bus') to shuttle events across every
-   tab that embeds it. Same origin as this deck — so we can subscribe
-   directly without any postMessage relay. */
+/* ─── BUS hub ───
+   Two routes land events at the deck:
+   (A) in-iframe children post to window.parent directly  →  this listener.
+   (B) popped-out tabs post to a hidden bus iframe which broadcasts on a
+       same-origin BroadcastChannel  →  _busCh listener below.
+   The hub relays A→B (so popped children hear) and B→A (so iframes do). */
 let busCount = 0;
 let busLedTimer = null;
-try {
-  const _busCh = new BroadcastChannel('visualzx-bus');
+const _busCh = (() => { try { return new BroadcastChannel('visualzx-bus'); } catch (_) { return null; } })();
+
+function _busLedTick(m){
+  busCount++;
+  const led = document.getElementById('busLed');
+  const cnt = document.getElementById('busCount');
+  const last = document.getElementById('busLast');
+  if (led){
+    led.classList.add('on');
+    clearTimeout(busLedTimer);
+    busLedTimer = setTimeout(() => led.classList.remove('on'), 150);
+  }
+  if (cnt) cnt.textContent = busCount;
+  if (last) last.textContent = `${m.from || '?'}→${m.t}`;
+}
+function _busToAllIframes(m, skipSource){
+  document.querySelectorAll('.pane iframe').forEach(ifr => {
+    if (!ifr.contentWindow) return;
+    if (skipSource && ifr.contentWindow === skipSource) return;
+    try { ifr.contentWindow.postMessage(m, '*'); } catch (_){}
+  });
+}
+
+// Route A: parent postMessage from in-iframe children
+window.addEventListener('message', e => {
+  const m = e.data;
+  if (!m || typeof m !== 'object' || !m.t) return;
+  // Relay to other iframes
+  _busToAllIframes(m, e.source);
+  // Forward across the channel so popped tabs hear it too.
+  if (_busCh){
+    try { _busCh.postMessage({ ...m, __fromDeck: 1 }); } catch (_){}
+  }
+  _busLedTick(m);
+});
+
+// Route B: channel messages from popped-out tabs' bus iframes
+if (_busCh){
   _busCh.addEventListener('message', e => {
     const m = e.data;
     if (!m || typeof m !== 'object' || !m.t) return;
-    busCount++;
-    const led = document.getElementById('busLed');
-    const cnt = document.getElementById('busCount');
-    const last = document.getElementById('busLast');
-    if (led){
-      led.classList.add('on');
-      clearTimeout(busLedTimer);
-      busLedTimer = setTimeout(() => led.classList.remove('on'), 150);
-    }
-    if (cnt) cnt.textContent = busCount;
-    if (last) last.textContent = `${m.from || '?'}→${m.t}`;
+    if (m.__fromDeck) return;   // our own forward, skip to avoid echo loop
+    // Relay to in-iframe children so they see the message
+    const clean = { ...m }; delete clean.__fromDeck;
+    _busToAllIframes(clean);
+    _busLedTick(clean);
   });
-} catch (e) { /* BroadcastChannel unsupported — LED stays dark */ }
+}
 </script>
 </body>
 </html>
