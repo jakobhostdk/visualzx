@@ -483,22 +483,6 @@ window.addEventListener('keydown', e => {
 // a stale build from the browser cache. If you need stable deep-links
 // for sharing specific iframes, remove this.
 const _v = Date.now().toString(36);
-// Bus session id — propagated to every iframe so each deck session
-// talks on its own visualbus channel and visitors don't collide.
-const _bus_room = (() => {
-  try {
-    const u = new URL(location.href);
-    let r = u.searchParams.get('room');
-    if (!r){
-      r = sessionStorage.getItem('vbus.room')
-        || (self.crypto && crypto.randomUUID
-              ? crypto.randomUUID()
-              : Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
-      sessionStorage.setItem('vbus.room', r);
-    }
-    return r;
-  } catch (_) { return 'solo'; }
-})();
 function buildPane(c){
   const pane = document.createElement('section');
   pane.className = 'pane';
@@ -508,11 +492,11 @@ function buildPane(c){
       <span class="tag">${c.short}</span>
       <span class="name">${c.name}</span>
       <span class="sub">${c.sub}</span>
-      <a class="open" href="https://${c.host}/?room=${encodeURIComponent(_bus_room)}" target="_blank" rel="noopener">↗ POP OUT</a>
+      <a class="open" href="https://${c.host}/" target="_blank" rel="noopener">↗ POP OUT</a>
     </div>
     <div class="frame-wrap">
       <div class="ldg">loading ${c.host}…</div>
-      <iframe src="https://${c.host}/?v=${_v}&room=${encodeURIComponent(_bus_room)}" referrerpolicy="no-referrer"></iframe>
+      <iframe src="https://${c.host}/?v=${_v}" referrerpolicy="no-referrer"></iframe>
     </div>`;
   const ifr = pane.querySelector('iframe');
   const ldg = pane.querySelector('.ldg');
@@ -619,8 +603,10 @@ function _busLedTick(m){
   if (cnt) cnt.textContent = busCount;
   if (last) last.textContent = `${m.from || '?'}→${m.t}`;
 }
-(function observe(){
-  const WS_URL = 'wss://visualbus.traeck.it/?room=' + encodeURIComponent(_bus_room);
+(function fanout(){
+  // The deck is the in-process bus. Each iframe posts its frames up
+  // to us; we re-broadcast to the other iframes. Zero-latency,
+  // zero-network, no serialization beyond structured-clone.
   const wsLed = document.getElementById('wsLed');
   const setStatus = (text, colorVar) => {
     if (!wsLed) return;
@@ -628,30 +614,18 @@ function _busLedTick(m){
     wsLed.style.color = 'var(' + colorVar + ')';
     wsLed.style.textShadow = '0 0 6px var(' + colorVar + ')';
   };
-  setStatus('CONNECTING', '--amber-dim');
-  let ws = null, backoff = 500;
-  function connect(){
-    try { ws = new WebSocket(WS_URL); ws.binaryType = 'arraybuffer'; } catch (_){ schedule(); return; }
-    ws.addEventListener('open', () => {
-      backoff = 500;
-      setStatus('CONNECTED', '--phos');
-      try { ws.send(JSON.stringify({ t:'hello', from:'deck', data:{ role:'observer' } })); } catch(_){}
-    });
-    ws.addEventListener('message', e => {
-      let m = null;
-      try { m = JSON.parse(typeof e.data === 'string' ? e.data : (e.data instanceof ArrayBuffer ? new TextDecoder().decode(e.data) : '')); } catch(_){ return; }
-      if (!m || typeof m !== 'object' || !m.t) return;
-      _busLedTick(m);
-    });
-    ws.addEventListener('close', () => { setStatus('DISCONNECTED', '--red'); schedule(); });
-    ws.addEventListener('error', () => { setStatus('ERROR · retry', '--red'); try { ws.close(); } catch(_){} });
-  }
-  function schedule(){
-    ws = null;
-    setTimeout(connect, backoff);
-    backoff = Math.min(backoff * 2, 15000);
-  }
-  connect();
+  setStatus('LOCAL BUS', '--phos');
+  window.addEventListener('message', e => {
+    const m = e && e.data;
+    if (!m || m.__vbus !== 1 || !m.t) return;
+    const frames = document.querySelectorAll('.frame-wrap iframe');
+    for (const ifr of frames){
+      const w = ifr.contentWindow;
+      if (!w || w === e.source) continue;
+      try { w.postMessage(m, '*'); } catch(_){}
+    }
+    _busLedTick(m);
+  });
 })();
 </script>
 </body>
